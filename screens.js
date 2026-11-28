@@ -27,7 +27,7 @@ async function loadContext() {
     DB.range('entries', 'date', C.addDays(t, -120), t),
   ]);
   const totals = C.dayTotals(recent);
-  const closedSet = new Set(days.filter((d) => d.closed).map((d) => d.date));
+  const closedSet = C.closedDates(days);
   const kg = C.kgNow(APP.profile, weights, t);
   const target = C.targetFor(APP.profile, kg, t);
   const pGoal = C.proteinTarget(APP.profile, kg);
@@ -197,6 +197,9 @@ async function viewDay(date) {
     </div>`;
   }
 
+  /* --- movement: a walk and the day's steps, shown only (28.11) --- */
+  html += activityCardHtml(dayRec, date, isToday, ctx);
+
   /* --- end of day --- */
   if (isToday && entries.length && !closed) {
     html += `<button class="btn block ghost" data-act="close" style="margin-top:4px">${icon('moon')}סיימתי את היום</button>`;
@@ -209,6 +212,17 @@ async function viewDay(date) {
     html += `<button class="btn block ghost" data-act="copyday" style="margin-top:4px">${icon('copy')}להעתיק את כל היום להיום</button>`;
   }
   setView(html);
+  const stepsIn = $('#steps');
+  if (stepsIn) {
+    // Enter on the keyboard saves directly (a click() would be swallowed while a tour lights only the field)
+    stepsIn.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); stepsIn.blur(); saveStepsNow(date, ctx); } };
+    // what she types saves quietly as she goes, so leaving the app (home button,
+    // keyboard still open) never loses a number she typed
+    let quiet = null;
+    const quietSave = () => { clearTimeout(quiet); quiet = null; const s = parseSteps(stepsIn.value); if (s.ok) saveActivity(date, { steps: s.steps }); };
+    stepsIn.oninput = () => { clearTimeout(quiet); quiet = setTimeout(quietSave, 700); };
+    stepsIn.onchange = quietSave;
+  }
   growMeters(date, pct, tot.p / ctx.pGoal);
   if (isToday && !closed && dinnerLogged) prefetchCoach(ctx, date, entries);
 
@@ -261,12 +275,65 @@ async function viewDay(date) {
     } else if (act === 'reopen') {
       await DB.put('days', { ...dayRec, closed: false });
       rerender();
+    } else if (act === 'walk') {
+      const walked = !(dayRec && dayRec.walked);
+      // steps typed but not saved yet stay: the redraw would wipe the field
+      const typed = parseSteps($('#steps').value);
+      await saveActivity(date, typed.ok && typed.steps !== (dayRec && dayRec.steps || null) ? { walked, steps: typed.steps } : { walked });
+      vibrate();
+      if (walked) toast(isToday ? 'כל הכבוד על ההליכה' : 'נרשמה הליכה');
+      rerender();
+    } else if (act === 'steps') {
+      await saveStepsNow(date, ctx);
     } else if (act === 'copyday') {
       const copies = await copyEntries(entries, { date: ctx.t });
       toast(`הועתקו ${copies.length} מאכלים להיום`, { label: 'ביטול', fn: () => undoEntries(copies) });
       location.hash = '#/';
     }
   };
+}
+
+/* Movement lives on the day's record in 'days' (walked, steps), next to the
+   day's closing, so no new store and nothing changes in the backup format.
+   The calories are shown only: the eating target never moves (Daniel, 28.11). */
+function activityKcal(steps, date, ctx) {
+  const p = APP.profile;
+  return C.stepsKcal(steps, C.kgNow(p, ctx.weights, date), p.heightCm, p.sex);
+}
+async function saveActivity(date, patch) {
+  const cur = (await DB.get('days', date)) || { date };
+  await DB.put('days', { ...cur, ...patch, date });
+  afterDataChange(date);
+}
+const parseSteps = (v) => C.parseSteps(v);
+let savingSteps = false;
+async function saveStepsNow(date, ctx) {
+  if (savingSteps) return;
+  const s = parseSteps($('#steps') ? $('#steps').value : '');
+  if (!s.ok) { toast('מספר הצעדים נראה לא נכון. כותבים רק ספרות, למשל 6000'); return; }
+  savingSteps = true;
+  try {
+    await saveActivity(date, { steps: s.steps });
+    vibrate();
+    const kcal = s.steps ? activityKcal(s.steps, date, ctx) : 0;
+    toast(kcal ? `נשמר. שרפת בערך ${fmt(kcal)} קלוריות בתנועה` : 'נשמר');
+    rerender();
+  } finally { savingSteps = false; }
+}
+function activityCardHtml(dayRec, date, isToday, ctx) {
+  const walked = !!(dayRec && dayRec.walked);
+  const steps = dayRec && dayRec.steps ? dayRec.steps : null;
+  const kcal = steps ? activityKcal(steps, date, ctx) : 0;
+  return `<div class="card act" id="actcard">
+    <h3 class="row">${icon('walk')}תנועה ${isToday ? 'היום' : 'באותו יום'}</h3>
+    <button class="chip ${walked ? 'on' : ''}" data-act="walk" aria-pressed="${walked}">${walked ? icon('check', 'sm') : icon('walk', 'sm')}${walked ? 'יצאת להליכה' : 'יצאתי להליכה'}</button>
+    <label class="field" style="margin:12px 0 0"><span>כמה צעדים ${isToday ? 'היום' : 'באותו יום'}</span>
+      <div class="row" style="gap:8px">
+        <input class="num grow" id="steps" inputmode="numeric" enterkeyhint="done" placeholder="מתוך ${esc(CFG.STEPS_APP || 'אפליקציית הצעדים')}" value="${steps || ''}">
+        <button class="btn" data-act="steps" style="flex:none">${icon('check')}לשמור</button>
+      </div></label>
+    ${kcal ? `<p class="note" style="color:var(--text); margin:10px 0 0"><span class="n">${fmt(steps)}</span> צעדים: שרפת בערך <b class="n">${fmt(kcal)}</b> קלוריות בתנועה. היעד של האוכל נשאר כמו שהוא, וההליכה עוזרת לרדת מהר יותר.</p>` : ''}
+  </div>`;
 }
 
 function entriesHtml(list) {
@@ -497,7 +564,9 @@ function openCloseDay(ctx, date, entries) {
     // tapped before the note arrived: wait for it rather than save words she never saw
     btn.disabled = true;
     if (settle) { btn.innerHTML = 'רגע…'; await settled; }
-    await DB.put('days', { date, closed: true, closedAt: Date.now(), coachNote: note, coachTitle: title,
+    // keep what else the day holds (her walk and steps, 28.11)
+    const cur = (await DB.get('days', date)) || {};
+    await DB.put('days', { ...cur, date, closed: true, closedAt: Date.now(), coachNote: note, coachTitle: title,
       coachSrc: src, coachWhy: why, coachAngle: angle, coachPre: !!ready, journeyKind: journey ? journey.kind : null });
     await saveUi({ cheerUsed: [...used, title, bankLine].filter(Boolean).slice(-80) });
     afterDataChange(date);
@@ -1245,6 +1314,10 @@ async function viewGuide() {
       <p>זה בסדר גמור. מה שקובע הוא הממוצע של השבוע, ומחר יום חדש.</p>`],
     ['scale', 'המשקל קופץ', `
       <p>זה נורמלי. מים ומלח מזיזים קילו ויותר מיום ליום. לכן האפליקציה מסתכלת על הממוצע של שבוע ועל היקף המותניים.</p>`],
+    ['walk', 'הליכה וצעדים', `
+      <p>במסך היום, מתחת לארוחות, מסמנים "יצאתי להליכה" ורושמים את מספר הצעדים של היום מתוך ${esc(CFG.STEPS_APP || 'אפליקציית הצעדים')}. האפליקציה מחשבת כמה קלוריות הצעדים שרפו, לפי המשקל והגובה שלך.</p>
+      <p>אם ב־${esc(CFG.STEPS_APP || 'אפליקציית הצעדים')} מופיע מספר קלוריות אחר, זה בסדר: כל אפליקציה מחשבת אחרת. כאן סופרים רק את מה שההליכה הוסיפה, מעבר למה שהגוף שורף ממילא במנוחה.</p>
+      <p>היעד של האוכל לא משתנה בגלל הליכה. ההליכה היא תוספת שעוזרת לרדת מהר יותר.</p>`],
     ['bulb', 'הנקודה הצבעונית ליד מאכל', `
       <p>ירוק זה קל, צהוב זה בינוני, כתום זה עשיר בקלוריות. שום דבר לא אסור, כדאי לשים לב לכמות.</p>`],
     ['gear', 'הטקסט קטן מדי', `

@@ -124,6 +124,17 @@
       ],
     },
     {
+      id: 'move', icon: 'walk', title: 'לרשום הליכה וצעדים', sub: 'וכמה קלוריות שרפת', routes: [''],
+      steps: [
+        { route: '#/', el: '#actcard [data-act="walk"]', missing: 'הכרטיס של התנועה נמצא במסך היום, מתחת לארוחות.',
+          text: 'יצאת להליכה? לוחצים כאן, והיא נרשמת. לחיצה נוספת מבטלת.', wait: 'next' },
+        { el: () => { const i = $('#steps'); return i && i.closest('.row'); },
+          text: `בערב פותחים את ${(window.CFG && CFG.STEPS_APP) || 'אפליקציית הצעדים'} בטלפון, ורושמים כאן את מספר הצעדים של היום.`, wait: 'next' },
+        { el: '#actcard [data-act="steps"]', text: 'ולוחצים לשמור. האפליקציה מחשבת כמה קלוריות שרפת בתנועה, לפי המשקל והגובה שלך.', wait: 'either' },
+        { done: 'זהו. היעד של האוכל נשאר כמו שהוא, וכל צעד עוזר לרדת מהר יותר.' },
+      ],
+    },
+    {
       id: 'request', icon: 'list', title: 'לכתוב בקשה לדניאל', sub: 'משהו לא עובד, או רעיון', routes: ['requests'],
       steps: [
         { route: '#/requests', el: '#view .seg', text: 'בוחרים: משהו לא עובד, או רעיון לשיפור.', wait: 'either' },

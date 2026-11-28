@@ -42,6 +42,36 @@
     return Math.max(FLOOR, Math.round(currentTdee(profile, kg, today) - (profile.deficit || 500)));
   }
   function proteinTarget(profile, kg) { return Math.round((profile.proteinPerKg || 1.2) * kg); }
+
+  /* ---------------- movement (shown only; never changes the target) ---------------- */
+  /* Calories the day's steps burned on top of what the body burns at rest.
+     Stride from height: 0.413 × height for women, 0.415 for men (the pedometer
+     rule ACSM uses). Energy from the ACSM walking equation, whose horizontal
+     part is 0.1 ml O2 per kg per metre above rest; at 5 kcal per litre of O2
+     that is 0.5 kcal per kg per km. Measured net cost of walking at a normal
+     pace is 0.5–0.55 kcal/kg/km, so this is the honest, slightly low end.
+     Steps are the whole day's count from the phone, so a walk is already in them. */
+  const STRIDE = { f: 0.413, m: 0.415 };
+  const NET_KCAL_PER_KG_KM = 0.5;
+  function stepsKm(steps, heightCm, sex) {
+    return (Number(steps) || 0) * (STRIDE[sex] || STRIDE.f) * (Number(heightCm) || 0) / 100000;
+  }
+  function stepsKcal(steps, kg, heightCm, sex) {
+    return Math.round(NET_KCAL_PER_KG_KM * (Number(kg) || 0) * stepsKm(steps, heightCm, sex));
+  }
+  /* What she typed in the steps field: "6,000", "6.000", "6 000", a pasted
+     number with invisible direction marks; empty clears. Anything with words
+     in it ("6 אלף") is refused, never read as 6. */
+  function parseSteps(v) {
+    const s = String(v ?? '').replace(/[‎‏‪-‮⁦-⁩]/g, '').replace(/[,.\s  ']/g, '');
+    if (s === '') return { ok: true, steps: null };
+    if (!/^\d+$/.test(s)) return { ok: false };
+    const n = Number(s);
+    return n <= 100000 ? { ok: true, steps: n || null } : { ok: false };
+  }
+  /* Days she closed. A 'days' record can also hold only her walk and steps,
+     which never makes a day count as closed or logged. */
+  function closedDates(days) { return new Set((days || []).filter((d) => d.closed).map((d) => d.date)); }
   function expectedWeeklyLoss(deficit) { return (deficit * 7) / KCAL_PER_KG; }
   /* The deficit she actually gets: when the 1,200 floor (or a manual target)
      kicks in, it is smaller than the one she chose, and so is the pace. */
@@ -606,6 +636,7 @@
     ymd, parseYmd, addDays, diffDays, weekStart, hhmm, slotForHour,
     r1, mean, clamp, fmt, fmt1,
     ageOn, bmr, tdeeFormula, currentTdee, targetFor, proteinTarget, expectedWeeklyLoss, effectiveDeficit,
+    stepsKm, stepsKcal, parseSteps, closedDates,
     nutrition, sum, density, recipeNutrition,
     dayTotals, loggedSet, streak, weekAverage,
     avgWindow, kgNow, weightSeries, forecast, calibration,
