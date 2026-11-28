@@ -1,9 +1,13 @@
 /* צלחת — service worker. The app shell and the food database are cached so
-   logging works with no signal. deploy.py stamps 1a6f1b7b with a content hash,
+   logging works with no signal. deploy.py stamps 91f97d2c with a content hash,
    so every deploy that changes a file gets a fresh cache. On localhost it
    goes network-first so edits show up on reload. */
-const VERSION = '1a6f1b7b';
-const CACHE = 'mom-' + VERSION;
+const VERSION = '91f97d2c';
+/* Two apps on one origin (config.js): each keeps and clears only its own
+   caches. The mother's stay 'mom-…' as they always were. */
+const FLAVOR = 'mom';
+const NS = FLAVOR.startsWith('__') ? 'mom' : FLAVOR;
+const CACHE = NS + '-' + VERSION;
 const ASSETS = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   ...['app.css', 'config.js', 'db.js', 'search.js', 'calc.js', 'parse.js', 'ai.js', 'cloud.js', 'app.js', 'screens.js', 'tour.js']
     .map((f) => f + '?v=' + VERSION)];
@@ -33,7 +37,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('mom-') && k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith(NS + '-') && k !== CACHE).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });

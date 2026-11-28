@@ -15,6 +15,20 @@
   --r-card:18px; --r-in:14px; --r-hero:22px;
   --sh1:0 2px 10px rgba(80,60,40,.08); --sh2:0 10px 30px rgba(80,60,40,.16);
   --fs:18px; --tap:52px;
+  --bar:rgba(250,246,240,.86); --veil:rgba(250,246,240,.94);
+}
+
+/* The sister's app (config.js adds .fl-sis): 'ורוד עז', the palette Daniel
+   picked on 28.11 (option 2 in sister/pink-options.html). Only colours change;
+   the dot colours next to foods keep their meaning. Contrast of white on the
+   accent is about 4.9:1. */
+:root.fl-sis{
+  --bg:#fff4f8; --bg2:#ffe8f1; --card2:#fff0f6; --inset:#fde0ec; --line:#f7c9dc; --hair:rgba(180,20,90,.10);
+  --text:#2a1820; --muted:#6c4a58; --faint:#8e6b79;
+  --accent:#d0215f; --accent2:#ec4f8f; --accent-soft:#ffe1ee; --good:#d0215f; --good-soft:#ffe1ee;
+  --kcal:#d0215f; --prot:#8a3fa0;
+  --sh1:0 2px 10px rgba(180,20,90,.10); --sh2:0 10px 30px rgba(180,20,90,.18);
+  --bar:rgba(255,244,248,.86); --veil:rgba(255,244,248,.94);
 }
 
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
@@ -52,7 +66,7 @@ p{margin:.4em 0}
 /* ---------- topbar ---------- */
 #topbar{position:sticky; top:0; z-index:50; display:flex; align-items:center;
   gap:6px; padding:calc(8px + env(safe-area-inset-top)) 10px 8px;
-  background:rgba(250,246,240,.86); -webkit-backdrop-filter:blur(20px) saturate(180%);
+  background:var(--bar); -webkit-backdrop-filter:blur(20px) saturate(180%);
   backdrop-filter:blur(20px) saturate(180%);
   border-bottom:1px solid transparent; transition:border-color .2s ease}
 /* the line shows only where content actually slides under the bar */
@@ -410,7 +424,7 @@ input::placeholder,textarea::placeholder{color:#b9aea3; font-weight:400}
 
 /* ---------- day-close celebration ---------- */
 #party{position:fixed; inset:0; z-index:110; display:flex; align-items:center; justify-content:center;
-  padding:16px; background:rgba(250,246,240,.94); opacity:0; transition:opacity .25s; overflow:hidden}
+  padding:16px; background:var(--veil); opacity:0; transition:opacity .25s; overflow:hidden}
 #party.show{opacity:1}
 #party .confetti{position:absolute; inset:0; pointer-events:none}
 #party .confetti i{position:absolute; top:-20px; display:block; border-radius:2px; opacity:0;

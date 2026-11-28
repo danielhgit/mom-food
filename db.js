@@ -2,7 +2,8 @@
    Schema changes only ever ADD stores/indexes in onupgradeneeded, so an app
    update can never wipe data. */
 (function (root) {
-  const DB_NAME = 'momfood';
+  // per app: both apps share one origin (config.js)
+  const DB_NAME = (root.CFG && root.CFG.DB_NAME) || 'momfood';
   const DB_VER = 1;
   const STORES = {
     settings:     { keyPath: 'key' },
@@ -14,7 +15,7 @@
     weights:      { keyPath: 'date' },
     measurements: { keyPath: 'date' },
   };
-  const LS_KEY = 'mf.settings';
+  const LS_KEY = (root.CFG && root.CFG.LS_KEY) || 'mf.settings';
 
   let dbp = null;
   function open() {

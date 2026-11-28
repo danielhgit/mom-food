@@ -20,7 +20,16 @@
     } catch (_) { return false; }
   }
 
+  /* Who is writing, so the Worker's instructions fit her: which app, and her
+     real age from the profile (the old instructions assumed a woman in her
+     60s; Daniel's mother is 43 and his sister 16, 28.11). */
+  function who() {
+    const p = root.APP && root.APP.profile;
+    const age = p && p.birthYear ? new Date().getFullYear() - p.birthYear : null;
+    return { flavor: (root.CFG && root.CFG.NS) || 'mom', age };
+  }
   async function call(kind, payload) {
+    payload = { ...payload, who: who() };
     const auth = await root.Cloud.authHeader();
     const res = await fetch(root.CFG.API_URL.replace(/\/$/, '') + '/ai', {
       method: 'POST',
@@ -119,7 +128,7 @@
      quota, busy, rejected:..., offline...). An older Worker sends no title;
      the app then takes one from the bank. */
   async function coach(summary) {
-    const avoid = (root.APP.profile && root.APP.profile.avoid) || root.Calc.AVOID_SEED;
+    const avoid = (root.APP.profile && root.APP.profile.avoid) || root.Calc.avoidDefault();
     let r;
     try { r = await call('coach', { ...summary, avoid }); } catch (e) { e.why = await whyOf(e); throw e; }
     const text = r && r.text ? String(r.text).trim() : null;
@@ -139,7 +148,7 @@
   /* About once a week: a fresh batch of warm titles and closing lines.
      Checked again here against her list. */
   async function bank() {
-    const avoid = (root.APP.profile && root.APP.profile.avoid) || root.Calc.AVOID_SEED;
+    const avoid = (root.APP.profile && root.APP.profile.avoid) || root.Calc.avoidDefault();
     const r = await call('bank', { avoid });
     const ok = (s) => typeof s === 'string' && s.trim() && !/[A-Za-z0-9!]/.test(s) && !root.Calc.avoidsFood(s, avoid)
       && !root.Calc.avoidsFood(s, root.Calc.SUGGEST_WORDS);   // a bank line becomes sentence 2: no food ideas there either

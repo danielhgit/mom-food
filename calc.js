@@ -37,9 +37,16 @@
   function currentTdee(profile, kg, today) {
     return profile.tdeeActual ? profile.tdeeActual : tdeeFormula(profile, kg, today);
   }
+  /* The sister's app: a 16-year-old (config.js, DECISIONS 70). Daniel chose a
+     gentle 200–300 deficit; nothing may take her lower than the formula's burn
+     minus 300 — not a manual target, not calibration, not the floor. */
+  const TEEN_MAX_DEFICIT = 300;
+  function isTeen() { return !!(root.CFG && root.CFG.NS === 'sis'); }
+  function teenMin(profile, kg, today) { return Math.max(FLOOR, Math.round(tdeeFormula(profile, kg, today) - TEEN_MAX_DEFICIT)); }
   function targetFor(profile, kg, today) {
-    if (profile.targetOverride) return Math.round(profile.targetOverride);
-    return Math.max(FLOOR, Math.round(currentTdee(profile, kg, today) - (profile.deficit || 500)));
+    const min = isTeen() ? teenMin(profile, kg, today) : 0;
+    if (profile.targetOverride) return Math.max(min, Math.round(profile.targetOverride));
+    return Math.max(FLOOR, min, Math.round(currentTdee(profile, kg, today) - (profile.deficit || 500)));
   }
   function proteinTarget(profile, kg) { return Math.round((profile.proteinPerKg || 1.2) * kg); }
 
@@ -199,6 +206,8 @@
     const cur = Math.round(currentTdee(profile, kg, today));
     const base = { tdeeActual, cur, intake: Math.round(intake), change: r1(mean(w1) - mean(w2)), loggedDays: intakes.length };
     if (Math.abs(tdeeActual - cur) <= 150) return { ...base, newTdee: null };
+    // the sister's app only ever calibrates up: teens under-log, and a lower burn would walk her target down
+    if (isTeen() && tdeeActual < cur) return { ...base, newTdee: null };
     const newTdee = Math.round(cur + clamp(tdeeActual - cur, -150, 150));
     return { ...base, newTdee, newTarget: Math.max(FLOOR, newTdee - (profile.deficit || 500)) };
   }
@@ -355,7 +364,8 @@
     const kg = fmt1(lost), inWeeks = weeks === 2 ? 'בשבועיים' : `ב-${weeks} שבועות`;
     // the comparison must hold both for the real days and for the numbers she reads
     const pace = Math.min(lost / (days / 7), lost / weeks);
-    if (pace >= 1) {
+    // never praise "a kilo a week" to the sister: her plan is about a quarter of that
+    if (pace >= 1 && !isTeen()) {
       const more = pace > 1.15;
       return {
         kind: 'a',
@@ -403,7 +413,7 @@
       if (t && t.slots.dinner > 0) dn.push(t.slots.dinner);
       if (u && u.slots.dinner > 0) dp.push(u.slots.dinner);
     }
-    if (dn.length >= 3 && dp.length >= 3 && mean(dp) - mean(dn) >= 50) out.push({ kind: 'dinner', text: 'ארוחות הערב השבוע קלות יותר מהשבוע שעבר' });
+    if (!isTeen() && dn.length >= 3 && dp.length >= 3 && mean(dp) - mean(dn) >= 50) out.push({ kind: 'dinner', text: 'ארוחות הערב השבוע קלות יותר מהשבוע שעבר' });
     const pool = out.filter((x) => x.kind !== lastKind);
     if (!pool.length) return null;
     return pool[hashStr(today + 'j') % pool.length];
@@ -476,8 +486,14 @@
   }
 
   /* Word-level, not substring: "חלב" must not match "חלבון". */
+  /* The list when she set none: her mother's colitis seed, or the app's own
+     (empty for the sister's app, config.js). */
+  function avoidDefault() {
+    const c = root.CFG;
+    return c && Array.isArray(c.AVOID_DEFAULT) ? c.AVOID_DEFAULT : AVOID_SEED;
+  }
   function avoidsFood(name, avoid) {
-    const list = avoid && avoid.length ? avoid : AVOID_SEED;
+    const list = avoid && avoid.length ? avoid : avoidDefault();
     const clean = String(name || '').replace(/['׳"״]/g, '');
     const ws = new Set(words(name));
     return list.some((raw) => {
@@ -549,7 +565,8 @@
   function pickAngle({ date, meals, yesterday, dinnerAvg14, dinnerLightestIn, newFoods, streakDays, weekAvg, lastAngle }) {
     const dinner = ((meals && meals.dinner) || []).reduce((s, x) => s + x.kcal, 0);
     const ok = ['food', 'effort'];
-    if (dinner > 0 && (dinnerLightestIn || (dinnerAvg14 && dinner <= dinnerAvg14 * 0.9) || (yesterday && yesterday.dinner && dinner <= yesterday.dinner * 0.9))) ok.push('dinner');
+    // "a lighter dinner" is praise for eating less: never in the sister's app
+    if (!isTeen() && dinner > 0 && (dinnerLightestIn || (dinnerAvg14 && dinner <= dinnerAvg14 * 0.9) || (yesterday && yesterday.dinner && dinner <= yesterday.dinner * 0.9))) ok.push('dinner');
     if (streakDays >= 3) ok.push('streak');
     if (weekAvg) ok.push('week');
     if (newFoods && newFoods.length) ok.push('new');
@@ -609,7 +626,11 @@
     const lunchTop = [...m.lunch].sort((a, b) => b.protein - a.protein)[0];
     const fresh = (newFoods || []).find((n) => n.length <= 25);
     let firsts;
-    if (dinner > 0 && dinnerAvg14 && dinner <= dinnerAvg14 * 0.85) firsts = ['ארוחת הערב הייתה קלה מהרגיל.', 'הערב יצא קליל יותר מהערבים הרגילים שלך.', 'ערב קל מהרגיל, וזה בדיוק המקום שבו זה נחשב.'];
+    const teen = isTeen();   // no "lighter than usual" and no "no snacks" praise for a 16-year-old
+    if (teen && lunchTop && lunchTop.protein >= 20) firsts = [`בצהריים היה חלבון טוב, עם ${lunchTop.name}.`, `בצהריים בחרת ב${lunchTop.name}, וזה חלבון טוב באמצע היום.`];
+    else if (teen && fresh) firsts = [`הופיע היום משהו חדש בצלחת: ${fresh}.`, `יש היום חידוש ברשימה שלך: ${fresh}.`];
+    else if (teen) firsts = ['רשמת את כל היום, וזה מה שעושה את ההבדל.', 'עוד יום שנרשם מההתחלה ועד הסוף.', 'היום כולו רשום, וזה הבסיס של הכול.'];
+    else if (dinner > 0 && dinnerAvg14 && dinner <= dinnerAvg14 * 0.85) firsts = ['ארוחת הערב הייתה קלה מהרגיל.', 'הערב יצא קליל יותר מהערבים הרגילים שלך.', 'ערב קל מהרגיל, וזה בדיוק המקום שבו זה נחשב.'];
     else if (dinner > 0 && yesterday && yesterday.dinner && dinner <= yesterday.dinner * 0.85) firsts = ['ארוחת הערב הייתה קלה יותר מאתמול.', 'הערב אכלת קל יותר מאתמול, בלי לוותר על ארוחה.'];
     else if (lunchTop && lunchTop.protein >= 20) firsts = [`בצהריים היה חלבון טוב, עם ${lunchTop.name}.`, `בצהריים בחרת ב${lunchTop.name}, וזה חלבון טוב באמצע היום.`];
     else if (m.dinner.some((x) => x.name.includes('יין'))) firsts = ['רשמת גם את היין, ככה רואים את התמונה האמיתית.', 'גם היין נכנס לרישום, וזה מה שהופך את התמונה לאמיתית.'];
@@ -636,13 +657,13 @@
     ymd, parseYmd, addDays, diffDays, weekStart, hhmm, slotForHour,
     r1, mean, clamp, fmt, fmt1,
     ageOn, bmr, tdeeFormula, currentTdee, targetFor, proteinTarget, expectedWeeklyLoss, effectiveDeficit,
-    stepsKm, stepsKcal, parseSteps, closedDates,
+    stepsKm, stepsKcal, parseSteps, closedDates, isTeen, teenMin,
     nutrition, sum, density, recipeNutrition,
     dayTotals, loggedSet, streak, weekAverage,
     avgWindow, kgNow, weightSeries, forecast, calibration,
     eveningCombos, wins, scaleNote, progressNote, journeyLine, milestones, coachFacts, coachLocal,
     pickAngle, toMilestone, pickFresh, STARTER_BANK, MILESTONE_TITLE, WEEKDAY_HE,
-    AVOID_SEED, SAFE_PROTEIN, SUGGEST_WORDS, avoidsFood, suggestsAvoided,
+    AVOID_SEED, SAFE_PROTEIN, SUGGEST_WORDS, avoidDefault, avoidsFood, suggestsAvoided,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Calc = api;

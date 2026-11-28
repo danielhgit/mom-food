@@ -437,7 +437,7 @@ function coachRequest(ctx, date, entries) {
   const weekAvg = C.weekAverage(ctx.totals, closedPlus, date, ctx.t);
   const streakDays = C.streak(C.loggedSet(ctx.totals, [...closedPlus]), ctx.t);
   const avg7 = C.avgWindow(ctx.weights, ctx.t, 7) ?? ctx.kg;
-  const avoid = APP.profile.avoid || C.AVOID_SEED;
+  const avoid = APP.profile.avoid || C.avoidDefault();
   const facts = C.coachFacts(entries, ctx.totals, date, ctx.recent.filter((e) => e.date >= C.addDays(date, -30)), avoid);
   const before = ctx.days.filter((d) => d.coachNote && d.date < date).sort((a, b) => (a.date < b.date ? 1 : -1));
   const recent = before.slice(0, 7).map((d) => d.coachNote);
@@ -449,7 +449,8 @@ function coachRequest(ctx, date, entries) {
     weightTrend: prevAvg != null && avg7 != null ? C.r1(avg7 - prevAvg) : null,
     slots: C.dayTotals(entries).get(date)?.slots,
     meals: facts.meals, yesterday: facts.yesterday, dinnerAvg14: facts.dinnerAvg14,
-    breakfastDays14: facts.breakfastDays14, dinnerLightestIn: facts.dinnerLightestIn, newFoods: facts.newFoods,
+    // "the lightest dinner in days" is praise for eating less: never sent from the sister's app
+    breakfastDays14: facts.breakfastDays14, dinnerLightestIn: C.isTeen() ? null : facts.dinnerLightestIn, newFoods: facts.newFoods,
     weekday: facts.weekday, angle, recent, recentTitles,
   };
   // what the note may say about today against other days changes too if she edits an earlier day
@@ -516,7 +517,7 @@ function openCloseDay(ctx, date, entries) {
   // a note already written in the background for exactly these meals: shown at once
   // (only while the smart help is on, and checked again against today's avoid list)
   const pre = APP.ui.coachPrefetch;
-  const ready = aiOnNow() && pre && pre.key === req.key && !C.suggestsAvoided(pre.text, APP.profile.avoid || C.AVOID_SEED)
+  const ready = aiOnNow() && pre && pre.key === req.key && !C.suggestsAvoided(pre.text, APP.profile.avoid || C.avoidDefault())
     && !C.suggestsAvoided(pre.text, C.SUGGEST_WORDS) ? pre : null;
   if (ready) { note = ready.text; if (ready.title) title = ready.title; src = 'ai'; }
   // Otherwise Gemini writes the note when it can. Until it answers (or gives up) the card
@@ -1353,7 +1354,7 @@ const REQ_TYPES = { bug: 'משהו לא עובד', idea: 'רעיון לשיפו�
 const REQ_WHERE = ['היום', 'הוספה', 'מתכונים', 'התקדמות', 'הגדרות', 'אחר'];
 function requestsText(list) {
   const d = new Date();
-  const head = `בקשות מאמא לצלחת (גרסה ${CFG.VERSION}, ${fmtDateShort(C.ymd(d))}.${d.getFullYear()})`;
+  const head = `בקשות${CFG.REQ_FROM ? ' ' + CFG.REQ_FROM : ''} לצלחת (גרסה ${CFG.VERSION}, ${fmtDateShort(C.ymd(d))}.${d.getFullYear()})`;
   return head + '\n\n' + list.map((r, i) => `${i + 1}. ${REQ_TYPES[r.type] || ''}${r.where ? ' · מסך ' + r.where : ''} · ${fmtDateShort(C.ymd(new Date(r.createdAt)))}\n${r.text}`).join('\n\n');
 }
 async function viewRequests() {
@@ -1470,11 +1471,10 @@ async function viewSettings() {
       <p class="note" style="margin-top:8px">החישוב לפי גיל, גובה ומשקל, בלי ספורט. אחרי שלושה שבועות של רישום, האפליקציה בודקת מה קורה בפועל ומציעה לתקן.${target === C.FLOOR ? ' לא יורדים מתחת ל-1,200 ביום.' : ''}</p></div>
 
     <div class="card"><h3>קצב</h3>
-      <div class="seg"><button class="${(p.deficit || 500) === 250 ? 'on' : ''}" data-act="deficit" data-v="250">רגוע</button>
-        <button class="${(p.deficit || 500) === 500 ? 'on' : ''}" data-act="deficit" data-v="500">מהיר יותר</button></div>
-      <label class="field" style="margin-top:12px"><span>יעד ידני (לא חובה)</span>
+      ${paceSeg(p.deficit, 'deficit')}
+      ${C.isTeen() ? '' : `<label class="field" style="margin-top:12px"><span>יעד ידני (לא חובה)</span>
         <input class="num" id="sover" inputmode="numeric" value="${p.targetOverride || ''}" placeholder="${fmt(target)}">
-        <small>למשל אם דיאטנית נתנה מספר. ריק = חישוב אוטומטי.</small></label>
+        <small>למשל אם דיאטנית נתנה מספר. ריק = חישוב אוטומטי.</small></label>`}
       ${p.tdeeActual ? `<button class="linkbtn" data-act="uncal">לבטל את הכיול ולחזור לנוסחה</button>` : ''}</div>
 
     <div class="card"><h3>פרטים</h3>
@@ -1495,7 +1495,7 @@ async function viewSettings() {
     <div class="card"><h3>מאכלים שלא להציע</h3>
       <p class="note">אפשר לרשום כאן הכול, גם מה שברשימה. הרשימה משפיעה רק על ההצעות של האפליקציה: מה שכתוב כאן לא יוצע לך אף פעם כרעיון.</p>
       <label class="field" style="margin-top:10px"><span>הרשימה</span>
-        <textarea id="savoid" placeholder="למשל: גבינה, יין, נקניק">${esc((p.avoid || C.AVOID_SEED).join(', '))}</textarea>
+        <textarea id="savoid" placeholder="${C.isTeen() ? 'למשל: פטריות, דג' : 'למשל: גבינה, יין, נקניק'}">${esc((p.avoid || C.avoidDefault()).join(', '))}</textarea>
         <small>מופרדים בפסיק. ריק = הרשימה הרגילה.</small></label>
       <button class="btn ghost block" data-act="avoidreset" style="margin-top:8px">לחזור לרשימה הרגילה</button></div>
 
@@ -1649,7 +1649,7 @@ async function viewSetup(parts, params) {
       <p class="note center" style="margin:0 10px 18px">כמה פרטים כדי לחשב יעד אישי. זה נשאר רק בטלפון שלך.</p>
       <div class="card">
         <div class="grid2">
-          <label class="field"><span>שנת לידה</span><input class="num" id="by" inputmode="numeric" value="${esc(d.birthYear || '')}" placeholder="1965"></label>
+          <label class="field"><span>שנת לידה</span><input class="num" id="by" inputmode="numeric" value="${esc(d.birthYear || '')}" placeholder="${C.isTeen() ? 2010 : 1965}"></label>
           <label class="field"><span>גובה (ס״מ)</span><input class="num" id="h" inputmode="numeric" value="${esc(d.heightCm || '')}" placeholder="162"></label>
           <label class="field"><span>משקל היום (ק״ג)</span><input class="num" id="w" inputmode="decimal" value="${esc(d.kg || '')}"></label>
           <label class="field"><span>מותניים (ס״מ)</span><input class="num" id="wa" inputmode="decimal" value="${esc(d.waist || '')}"><small>לא חובה. בגובה הטבור</small></label>
@@ -1665,7 +1665,7 @@ async function viewSetup(parts, params) {
       if (!(h > 120 && h < 220)) { toast('גובה בסנטימטרים, למשל 162'); return; }
       if (!(w > 35 && w < 250)) { toast('משקל בקילו, למשל 78.5'); return; }
       if (wa != null && !(wa > 50 && wa < 200)) { toast('היקף בסנטימטרים'); return; }
-      Object.assign(d, { birthYear: by, heightCm: h, kg: C.r1(w), waist: wa ? C.r1(wa) : null, deficit: d.deficit || 500 });
+      Object.assign(d, { birthYear: by, heightCm: h, kg: C.r1(w), waist: wa ? C.r1(wa) : null, deficit: d.deficit || defaultDeficit() });
       keep(); location.hash = '#/setup?step=2';
     };
     return;
@@ -1673,7 +1673,7 @@ async function viewSetup(parts, params) {
 
   if (!d.kg) { location.replace('#/setup'); return; }
   const prof = { sex: 'f', birthYear: d.birthYear, heightCm: d.heightCm, startWeight: d.kg, startDate: today(), activity: 1.2,
-    deficit: d.deficit || 500, targetOverride: null, tdeeActual: null, proteinPerKg: 1.2, proteinPerMeal: 25,
+    deficit: d.deficit || defaultDeficit(), targetOverride: null, tdeeActual: null, proteinPerKg: 1.2, proteinPerMeal: 25,
     measureDay: new Date().getDay(), textSize: 'm' };
 
   if (step === 2) {
@@ -1689,8 +1689,7 @@ async function viewSetup(parts, params) {
         <p class="note" style="color:var(--text)">הגוף שלך שורף בערך <b class="n">${fmt(bmr)}</b> קלוריות במנוחה, ובערך <b class="n">${fmt(tdee)}</b> ביום רגיל בלי ספורט.
         אם אוכלים קצת פחות מזה, הגוף משלים מהשומן. בלי להרעיב ובלי לוותר על שום מאכל.</p>
         <div class="bold" style="margin:12px 0 6px">באיזה קצב?</div>
-        <div class="seg"><button class="${prof.deficit === 250 ? 'on' : ''}" data-act="def" data-v="250">רגוע</button>
-          <button class="${prof.deficit === 500 ? 'on' : ''}" data-act="def" data-v="500">מהיר יותר</button></div>
+        ${paceSeg(prof.deficit, 'def')}
         <p class="note" style="margin-top:8px">בערך <b class="n">${fmt1(C.expectedWeeklyLoss(C.effectiveDeficit(prof, d.kg, today())))}</b> ק״ג בשבוע. ${target === C.FLOOR ? 'היעד לא יורד מתחת ל-1,200 ביום, גם אם החישוב נותן פחות.' : ''}</p>
         <p class="note">אחרי שלושה שבועות האפליקציה בודקת מה קורה בפועל ומתאימה את היעד לגוף שלך.</p>
       </div>
@@ -1734,6 +1733,13 @@ async function viewSetup(parts, params) {
     // connect to her server now, not only on the next app open
     if (window.Cloud && Cloud.enabled()) Cloud.onBoot().catch(() => {});
   };
+}
+/* The pace buttons: her mother's 250 / 500, the sister's gentle 200 / 300 (config.js). */
+function defaultDeficit() { return CFG.DEFICIT_DEFAULT || 500; }
+function paceSeg(cur, act) {
+  const opts = CFG.DEFICITS || [[250, 'רגוע'], [500, 'מהיר יותר']];
+  const on = cur || defaultDeficit();
+  return `<div class="seg">${opts.map(([v, l]) => `<button class="${on === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
 function seedGrams(f) { return f.lastPortion ? f.lastPortion.grams * (f.lastPortion.count || 1) : (f.lastGrams || 100); }
 async function importSeed(foods, recipes, meals) {

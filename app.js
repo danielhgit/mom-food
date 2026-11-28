@@ -123,13 +123,14 @@ function hideToast() { if (window.Tour && Tour.holdsToast()) return; $('#toast')
    one button. No sound (Daniel's call). Static under reduced motion. */
 const HORN = `<svg viewBox="0 0 64 64" aria-hidden="true"><g class="blow">
   <path d="M6 58 L30 26 L40 36 Z" fill="#e9b949"/>
-  <path d="M18 42 L23 47 M24 34 L31.5 41.5" stroke="#1f5a48" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M18 42 L23 47 M24 34 L31.5 41.5" style="stroke:var(--accent)" stroke-width="3.2" stroke-linecap="round"/>
   <ellipse cx="35" cy="31" rx="3.2" ry="7.4" transform="rotate(45 35 31)" fill="#c9941a"/></g>
-  <g class="blast" stroke="#2f8068" stroke-width="3" stroke-linecap="round">
+  <g class="blast" style="stroke:var(--accent2)" stroke-width="3" stroke-linecap="round">
   <path d="M43 23 L51 15"/><path d="M47 31 L57 29"/><path d="M36 19 L37 9"/></g></svg>`;
 function celebrate({ title, note, badge, extra }) {
   closeCelebrate(true);
-  const colors = ['#1f5a48', '#2f8068', '#e9b949', '#b98a14', '#8cc9a8', '#e08a4a'];
+  const colors = CFG.NS === 'sis' ? ['#d0215f', '#ec4f8f', '#e9b949', '#8a3fa0', '#ffb3d1', '#e08a4a']
+    : ['#1f5a48', '#2f8068', '#e9b949', '#b98a14', '#8cc9a8', '#e08a4a'];
   let bits = '';
   for (let i = 0; i < 60; i++) {
     const w = 6 + (i * 7) % 7, h = i % 3 ? w * 1.8 : w;
@@ -356,11 +357,11 @@ const BUILTIN_FOODS = [{
   per100: { k: 162, p: 14.2, f: 10.8, c: 0.8, once: { k: 9, p: 0, f: 1, c: 0 } },
   portions: [{ name: 'ביצה', grams: 50 }], replaces: [1570],
 }];
-const REPLACED_MOH = new Set(BUILTIN_FOODS.flatMap((b) => b.replaces));
+const REPLACED_MOH = new Set(CFG.NS === 'sis' ? [] : BUILTIN_FOODS.flatMap((b) => b.replaces));
 /* Adds missing built-in foods; a ministry food they replace is hidden, and its
    history (use counts, favourite) and her saved meals move to the new food. */
 async function ensureBuiltins() {
-  for (const b of BUILTIN_FOODS) {
+  for (const b of (CFG.NS === 'sis' ? [] : BUILTIN_FOODS)) {   // her mother's omelette, not the sister's
     let food = APP.lib.find((f) => f.builtin === b.builtin);
     const old = APP.lib.filter((f) => !f.hidden && b.replaces.includes(f.mohCode));
     if (food && !old.length) continue;
@@ -1292,11 +1293,11 @@ function registerSW() {
   // safety net: page running a different version than the installed cache → reload once
   if (location.hostname !== 'localhost' && window.caches) {
     navigator.serviceWorker.ready.then(() => caches.keys()).then((keys) => {
-      const cur = keys.find((k) => k.startsWith('mom-'));
-      if (cur && cur !== 'mom-' + CFG.VERSION && !sessionStorage.getItem('mf.vfix')) {
+      const cur = keys.find((k) => k.startsWith((CFG.NS || 'mom') + '-'));
+      if (cur && cur !== (CFG.NS || 'mom') + '-' + CFG.VERSION && !sessionStorage.getItem('mf.vfix')) {
         sessionStorage.setItem('mf.vfix', '1');
         if (!modalOpen()) location.reload();
-      } else if (cur === 'mom-' + CFG.VERSION) {
+      } else if (cur === (CFG.NS || 'mom') + '-' + CFG.VERSION) {
         sessionStorage.removeItem('mf.vfix');
       }
     }).catch(() => {});
